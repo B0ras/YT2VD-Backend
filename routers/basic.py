@@ -1,14 +1,20 @@
 from pathlib import Path
 
 from fastapi import APIRouter, Depends
+from pydantic import BaseModel
 from models.yt_models import YouTubeRequest
 from fastapi import HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
+from service.whisper_service import get_transcription
 from service.yt_service import _download_and_upload
 import yt_dlp
 from service.minio_storage import upload_video
 from fastapi_keycloak_middleware import FastApiUser, get_user
+
+class Data(BaseModel):
+    video_name: str
+    bucket: str
 
 
 router = APIRouter()
@@ -33,3 +39,10 @@ async def download_yt(request: YouTubeRequest, user: FastApiUser = Depends(get_u
     except yt_dlp.utils.DownloadError as error:
         raise HTTPException(status_code=502, detail=f"Failed to download YouTube video: {error}") from error
     return {"bucket": bucket, "object_name": object_name}
+
+@router.post("/description")
+async def get_description(data: Data):
+    print(data)
+    video_name = data.video_name
+    bucket = data.bucket
+    return await run_in_threadpool(get_transcription, bucket, video_name)
