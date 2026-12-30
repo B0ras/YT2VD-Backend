@@ -10,10 +10,13 @@ from typing import BinaryIO
 from minio import Minio
 from minio.commonconfig import Tags 
 from minio.error import S3Error
+from minio.notificationconfig import QueueConfig
 from starlette.datastructures import UploadFile
 
-from service.ffmpeg_services import _create_thumbnail
 from utils.config import get_settings
+
+_MINIO_EVENT_ARN = "arn:minio:sqs::Dev:amqp"
+_OBJECT_CREATED_EVENT = "s3:ObjectCreated:*"
 
 
 def _create_client() -> Minio:
@@ -32,15 +35,29 @@ def _create_client() -> Minio:
 
 
 def _ensure_bucket(client: Minio, bucket: str) -> None:
-    if client.bucket_exists(bucket):
+    if not client.bucket_exists(bucket):
+        try:
+            client.make_bucket(bucket)
+        except S3Error as error:
+            if error.code not in {"BucketAlreadyExists", "BucketAlreadyOwnedByYou"}:
+                raise
+
+    notification = client.get_bucket_notification(bucket)
+    if any(
+        config.queue == _MINIO_EVENT_ARN
+        and _OBJECT_CREATED_EVENT in config.events
+        for config in notification.queue_config_list
+    ):
         return
 
-    try:
-        client.make_bucket(bucket)
-    except S3Error as error:
-        if error.code not in {"BucketAlreadyExists", "BucketAlreadyOwnedByYou"}:
-            raise
-
+    notification.queue_config_list.append(
+        QueueConfig(
+            events=[_OBJECT_CREATED_EVENT],
+            config_id="Test",
+            queue=_MINIO_EVENT_ARN,
+        )
+    )
+    client.set_bucket_notification(bucket, notification)
 
 
 def _upload_video(
@@ -91,18 +108,17 @@ def upload_video_path(path: Path, bucket: str="yt2vd-videos") -> tuple[str, str]
             stream,
             path.name,
             content_type or "application/octet-stream",
-            source_path=path,
             bucket=bucket
         )
 
 def get_user_videos(bucket: str) -> list[dict[str, str | None]]:
     client = _create_client()
+    _ensure_bucket(client, bucket)
     objects = client.list_objects(bucket_name=bucket, recursive=True)
     videos = []
     for obj in objects:
         # if obj.object_name is None or obj.is_dir:
         #     continue
-
         video_path = PurePosixPath(obj.object_name)
         if video_path.suffix.lower() in {".txt", ".jpg"}:
             continue
@@ -133,7 +149,10 @@ def delete_object(bucket: str, video: str) -> bool:
         video_path.with_suffix(".txt").as_posix(),
         video_path.with_suffix(".jpg").as_posix(),
     ):
-        client.remove_object(bucket_name=bucket, object_name=object_name)
+        try:
+            client.remove_object(bucket_name=bucket, object_name=object_name)
+        except S3Error as e:
+            continue  # Ignore errors for missing objects
     return True
 
 def get_user_video(bucket: str, video_tag: str):
@@ -154,13 +173,17 @@ def get_user_video(bucket: str, video_tag: str):
             "object_name": obj.object_name,
             "description": description,
             "thumbnail_url": thumbnail_url,
+            "video_url": client.presigned_get_object(
+                bucket_name=bucket,
+                object_name=obj.object_name,
+                expires=timedelta(hours=1),
+            ),
             }
 
 def get_file_description(client: Minio, bucket: str, description_name: str):
     try:
         description_response = client.get_object(bucket, description_name)
         return description_response.read().decode("utf-8")
-    finally:
-        description_response.close()
-        description_response.release_conn()
+    except S3Error as e:
+        print(f"Error retrieving description for {description_name}: {e}")
     return "No description Found"
