@@ -25,12 +25,14 @@ setup_keycloak_middleware(
     exclude_patterns=excluded_routes
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[config.client_url],
-    allow_methods=["GET","PUT","POST","DELETE"],
-    allow_headers=["*"],
-)
+CLIENT_URL = config.client_url
+if CLIENT_URL:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[config.client_url],
+        allow_methods=["GET","PUT","POST","DELETE"],
+        allow_headers=["*"],
+    )
 
 app.include_router(basic_routers)
 app.include_router(video_router)
