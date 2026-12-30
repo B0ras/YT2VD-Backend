@@ -9,7 +9,7 @@ app = FastAPI()
 config = get_settings()
 
 excluded_routes = [
-    # ExcludeRule(path="/yt", methods={"POST"}),
+    ExcludeRule(path="/description", methods={"POST"}),
 ]
 
 keycloack_config = KeycloakConfiguration(
