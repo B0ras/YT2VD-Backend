@@ -19,7 +19,7 @@ _MINIO_EVENT_ARN = "arn:minio:sqs::Dev:amqp"
 _OBJECT_CREATED_EVENT = "s3:ObjectCreated:*"
 
 
-def _create_client() -> Minio:
+def _create_client(endpoint: str | None = None, region: str | None = None) -> Minio:
     settings=get_settings()
     access_key = settings.minio_key
     secret_key = settings.minio_secret
@@ -27,11 +27,16 @@ def _create_client() -> Minio:
         raise RuntimeError("MINIO_ACCESS_KEY and MINIO_SECRET_KEY must be configured")
 
     return Minio(
-        settings.minio_url,
+        endpoint or settings.minio_url,
         access_key=access_key,
         secret_key=secret_key,
         secure=False,
+        region=region,
     )
+
+def _create_presigned_client() -> Minio:
+    settings = get_settings()
+    return _create_client(settings.minio_public_url, settings.minio_region)
 
 
 def _ensure_bucket(client: Minio, bucket: str) -> None:
@@ -113,6 +118,7 @@ def upload_video_path(path: Path, bucket: str="yt2vd-videos") -> tuple[str, str]
 
 def get_user_videos(bucket: str) -> list[dict[str, str | None]]:
     client = _create_client()
+    presigned_client = _create_presigned_client()
     _ensure_bucket(client, bucket)
     objects = client.list_objects(bucket_name=bucket, recursive=True)
     videos = []
@@ -126,7 +132,7 @@ def get_user_videos(bucket: str) -> list[dict[str, str | None]]:
         description_name = video_path.with_suffix(".txt").as_posix()
 
         thumbnail_name = video_path.with_suffix(".jpg").as_posix()
-        thumbnail_url = client.presigned_get_object(
+        thumbnail_url = presigned_client.presigned_get_object(
             bucket_name=bucket,
             object_name=thumbnail_name,
             expires=timedelta(minutes=1),
@@ -157,6 +163,7 @@ def delete_object(bucket: str, video: str) -> bool:
 
 def get_user_video(bucket: str, video_tag: str):
     client = _create_client()
+    presigned_client = _create_presigned_client()
     objects = client.list_objects(bucket, recursive=True)
 
     for obj in objects:
@@ -164,7 +171,7 @@ def get_user_video(bucket: str, video_tag: str):
             video_path = PurePosixPath(obj.object_name)
             description = get_file_description(client, bucket,video_path.with_suffix(".txt").as_posix())
             thumbnail_name = video_path.with_suffix(".jpg").as_posix()
-            thumbnail_url = client.presigned_get_object(
+            thumbnail_url = presigned_client.presigned_get_object(
                 bucket_name=bucket,
                 object_name=thumbnail_name,
                 expires=timedelta(minutes=1),
@@ -173,7 +180,7 @@ def get_user_video(bucket: str, video_tag: str):
             "object_name": obj.object_name,
             "description": description,
             "thumbnail_url": thumbnail_url,
-            "video_url": client.presigned_get_object(
+            "video_url": presigned_client.presigned_get_object(
                 bucket_name=bucket,
                 object_name=obj.object_name,
                 expires=timedelta(hours=1),

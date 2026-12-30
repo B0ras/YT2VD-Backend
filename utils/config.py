@@ -7,6 +7,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     client_url: str = "http://localhost:5173"
     minio_url: str
+    minio_public_url: str | None = None
+    minio_region: str = "us-east-1"
     minio_key: str
     minio_secret: str
     keycloack_url: str
