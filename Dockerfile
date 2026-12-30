@@ -1,4 +1,4 @@
-FROM linuxserver/faster-whisper:3.13.0
+FROM python:3.12.16-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
