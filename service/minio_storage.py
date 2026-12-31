@@ -15,7 +15,7 @@ from starlette.datastructures import UploadFile
 
 from utils.config import get_settings
 
-_MINIO_EVENT_ARN = "arn:minio:sqs::Dev:amqp"
+_MINIO_EVENT_ARN = get_settings().minio_event_name
 _OBJECT_CREATED_EVENT = "s3:ObjectCreated:*"
 
 

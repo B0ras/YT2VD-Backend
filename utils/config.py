@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     minio_public_url: str | None = None
     minio_region: str = "us-east-1"
     minio_key: str
+    minio_event_name: str
     minio_secret: str
     keycloack_url: str
     keycloack_realm: str
